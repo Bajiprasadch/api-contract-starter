@@ -23,6 +23,11 @@ on:
         required: false
         default: true
         type: boolean
+      run_k6:
+        description: 'Run k6 load test'
+        required: false
+        default: false
+        type: boolean
 
 jobs:
   oasdiff:
@@ -40,32 +45,6 @@ jobs:
           base: 'origin/${{ github.base_ref }}:specs/openapi.yaml'
           revision: 'specs/openapi.yaml'
           fail-on: 'ERR'
-
-  load-test:
-    if: github.event_name == 'schedule' || inputs.run_k6 == true
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Setup Node.js 22
-        uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-
-      - name: Start local mock server (when targeting local-mock)
-        if: (inputs.environment || 'local-mock') == 'local-mock'
-        run: |
-          nohup node server.mjs > mock.log 2>&1 &
-          sleep 2
-
-      - name: Run k6 load test
-        uses: grafana/k6-action@v0.3.1
-        with:
-          filename: tests/load/orders-load.js
-        env:
-          API_BASE_URL: ${{ inputs.environment == 'staging' && secrets.STAGING_API_BASE_URL || inputs.environment == 'dev' && secrets.DEV_API_BASE_URL || 'http://localhost:3100' }}
-          USER_A_TOKEN: ${{ secrets.USER_A_TOKEN || 'token-user-a' }}
 
   test:
     runs-on: ubuntu-latest
@@ -99,8 +78,28 @@ jobs:
           path: reports/html
           retention-days: 14
 
-	run_k6:
-        description: 'Run k6 load test'
-        required: false
-        default: false
-        type: boolean
+  load-test:
+    if: github.event_name == 'schedule' || inputs.run_k6 == true
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Start local mock server (when targeting local-mock)
+        if: (inputs.environment || 'local-mock') == 'local-mock'
+        run: |
+          nohup node server.mjs > mock.log 2>&1 &
+          sleep 2
+
+      - name: Run k6 load test
+        uses: grafana/k6-action@v0.3.1
+        with:
+          filename: tests/load/orders-load.js
+        env:
+          API_BASE_URL: ${{ inputs.environment == 'staging' && secrets.STAGING_API_BASE_URL || inputs.environment == 'dev' && secrets.DEV_API_BASE_URL || 'http://localhost:3100' }}
+          USER_A_TOKEN: ${{ secrets.USER_A_TOKEN || 'token-user-a' }}
