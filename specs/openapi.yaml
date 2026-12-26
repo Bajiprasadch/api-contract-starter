@@ -1,67 +1,12 @@
-openapi: 3.0.3
+openapi: 3.0.0
 info:
-  title: Sample Orders API
+  title: Legacy Orders API
   version: 1.0.0
+servers:
+  - url: http://localhost:3100
 paths:
-  /orders:
-    post:
-      responses:
-        '201':
-          description: Order created
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Order'
-        '401':
-          description: Unauthorized
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-        '403':
-          description: Forbidden
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-  /orders/{orderId}:
+  /health:
     get:
       responses:
-        '200':
-          description: Order found
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Order'
-        '403':
-          description: Forbidden
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-        '404':
-          description: Not found
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-components:
-  schemas:
-    Order:
-      type: object
-      required: [orderId, ownerId, item, finalTotal]
-      properties:
-        orderId:
-          type: string
-        ownerId:
-          type: string
-        item:
-          type: string
-        finalTotal:
-          type: number
-    Error:
-      type: object
-      required: [error]
-      properties:
-        error:
-          type: string
+        "200":
+          description: OK
