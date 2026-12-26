@@ -1,0 +1,19 @@
+{
+  "name": "api-contract-starter",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "playwright test",
+    "test:contract": "playwright test tests/contract",
+    "test:functional": "playwright test tests/functional",
+    "test:pact": "playwright test tests/pact"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.49.0",
+    "@types/node": "^22.0.0",
+    "ajv": "^8.17.1",
+    "typescript": "^5.7.2",
+    "yaml": "^2.6.1"
+  }
+}

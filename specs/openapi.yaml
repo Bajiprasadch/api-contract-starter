@@ -1,0 +1,28 @@
+openapi: 3.0.3
+info:
+  title: Sample Orders API
+  version: 1.0.0
+paths:
+  /orders:
+    post:
+      responses:
+        '201':
+          description: Order created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Order'
+components:
+  schemas:
+    Order:
+      type: object
+      required: [orderId, ownerId, item, finalTotal]
+      properties:
+        orderId:
+          type: string
+        ownerId:
+          type: string
+        item:
+          type: string
+        finalTotal:
+          type: number
