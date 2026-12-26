@@ -31,14 +31,14 @@ const server = http.createServer((req, res) => {
     req.on('data', (chunk) => (raw += chunk));
     req.on('end', () => {
       const body = JSON.parse(raw || '{}');
-      const id = `ORD-${++nextId}`;
+      const orderId = `ORD-${++nextId}`;
       const order = {
-        id,
+        orderId,
         ownerId: user.id,
         item: body.item ?? 'unknown',
-        finalTotal: String(body.price ?? 0),
+        finalTotal: Number(body.price ?? 0),
       };
-      orders.set(id, order);
+      orders.set(orderId, order);
       return sendJson(res, 201, order);
     });
     return;
