@@ -3,21 +3,50 @@ name: API & Contract Tests
 on:
   push:
     branches: [main]
+  pull_request:
+    branches: [main]
+  schedule:
+    - cron: '0 2 * * *' # Runs daily at 02:00 UTC (07:30 AM IST)
   workflow_dispatch:
+    inputs:
+      environment:
+        description: 'Target environment'
+        required: true
+        default: 'local-mock'
+        type: choice
+        options:
+          - local-mock
+          - dev
+          - staging
 
 jobs:
   test:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - run: npm install
-      - run: npm run typecheck
-      - run: npm test
-      - uses: actions/upload-artifact@v4
+
+      - name: Install dependencies
+        run: npm install
+
+      - name: Type check
+        run: npm run typecheck
+
+      - name: Run API & Contract tests (${{ inputs.environment || 'local-mock' }})
+        env:
+          TEST_ENV: ${{ inputs.environment || 'local-mock' }}
+          API_BASE_URL: ${{ inputs.environment == 'staging' && secrets.STAGING_API_BASE_URL || inputs.environment == 'dev' && secrets.DEV_API_BASE_URL || 'http://localhost:3100' }}
+        run: npm test
+
+      - name: Upload Playwright HTML report
         if: always()
+        uses: actions/upload-artifact@v4
         with:
-          name: playwright-report
+          name: playwright-report-${{ inputs.environment || 'local-mock' }}
           path: reports/html
+          retention-days: 14
