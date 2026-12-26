@@ -1,0 +1,16 @@
+cat <<'EOF' > specs/legacy-swagger-2.0.yaml
+swagger: "2.0"
+info:
+  title: Legacy Orders API
+  version: "1.0.0"
+host: localhost:3100
+basePath: /
+schemes:
+  - http
+paths:
+  /health:
+    get:
+      responses:
+        200:
+          description: OK
+EOF

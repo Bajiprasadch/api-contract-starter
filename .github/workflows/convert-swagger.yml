@@ -1,0 +1,27 @@
+name: Convert Swagger 2.0 to OpenAPI 3.0
+
+on:
+  workflow_dispatch:
+    inputs:
+      input_file:
+        description: 'Input Swagger 2.0 path'
+        required: true
+        default: 'specs/legacy-swagger-2.0.yaml'
+      output_file:
+        description: 'Output OpenAPI 3.0 path'
+        required: true
+        default: 'specs/openapi-converted.yaml'
+
+jobs:
+  convert:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npx --yes swagger2openapi "${{ inputs.input_file }}" -o "${{ inputs.output_file }}" --patch --warnOnly
+      - uses: actions/upload-artifact@v4
+        with:
+          name: converted-openapi-spec
+          path: ${{ inputs.output_file }}
