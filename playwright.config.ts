@@ -18,3 +18,18 @@ export default defineConfig({
     extraHTTPHeaders: { Accept: 'application/json' },
   },
 });
+
+const enablePact = process.env.ENABLE_PACT !== 'false';
+
+export default defineConfig({
+  // ...keep your existing config fields (testDir, reporter, use, etc.)
+  testIgnore: enablePact ? [] : ['**/tests/pact/**'],
+  webServer:
+    process.env.TEST_ENV === 'local-mock' || !process.env.TEST_ENV
+      ? {
+          command: 'node server.mjs',
+          url: 'http://localhost:3100/health',
+          reuseExistingServer: !process.env.CI,
+        }
+      : undefined,
+});

@@ -6,7 +6,7 @@ on:
   pull_request:
     branches: [main]
   schedule:
-    - cron: '0 2 * * *' # Runs daily at 02:00 UTC (07:30 AM IST)
+    - cron: '0 2 * * *'
   workflow_dispatch:
     inputs:
       environment:
@@ -18,8 +18,29 @@ on:
           - local-mock
           - dev
           - staging
+      enable_pact:
+        description: 'Run Pact consumer contract tests'
+        required: false
+        default: true
+        type: boolean
 
 jobs:
+  oasdiff:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Check for breaking OpenAPI changes
+        uses: oasdiff/oasdiff-action/breaking@main
+        with:
+          base: 'origin/${{ github.base_ref }}:specs/openapi.yaml'
+          revision: 'specs/openapi.yaml'
+          fail-on: 'ERR'
+
   test:
     runs-on: ubuntu-latest
     steps:
@@ -40,6 +61,7 @@ jobs:
       - name: Run API & Contract tests (${{ inputs.environment || 'local-mock' }})
         env:
           TEST_ENV: ${{ inputs.environment || 'local-mock' }}
+          ENABLE_PACT: ${{ inputs.enable_pact == false && 'false' || 'true' }}
           API_BASE_URL: ${{ inputs.environment == 'staging' && secrets.STAGING_API_BASE_URL || inputs.environment == 'dev' && secrets.DEV_API_BASE_URL || 'http://localhost:3100' }}
         run: npm test
 
