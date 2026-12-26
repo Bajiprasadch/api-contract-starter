@@ -90,16 +90,22 @@ jobs:
         with:
           node-version: '22'
 
+      - name: Setup k6
+        uses: grafana/setup-k6-action@v1
+
       - name: Start local mock server (when targeting local-mock)
         if: (inputs.environment || 'local-mock') == 'local-mock'
         run: |
-          nohup node server.mjs > mock.log 2>&1 &
+          node server.mjs > mock.log 2>&1 &
+          echo "MOCK_PID=$!" >> "$GITHUB_ENV"
           sleep 2
 
       - name: Run k6 load test
-        uses: grafana/k6-action@v0.3.1
-        with:
-          filename: tests/load/orders-load.js
         env:
           API_BASE_URL: ${{ inputs.environment == 'staging' && secrets.STAGING_API_BASE_URL || inputs.environment == 'dev' && secrets.DEV_API_BASE_URL || 'http://localhost:3100' }}
           USER_A_TOKEN: ${{ secrets.USER_A_TOKEN || 'token-user-a' }}
+        run: k6 run tests/load/orders-load.js
+
+      - name: Stop local mock server
+        if: always() && env.MOCK_PID != ''
+        run: kill $MOCK_PID || true
