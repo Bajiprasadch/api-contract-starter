@@ -1,21 +1,46 @@
 import { defineConfig } from '@playwright/test';
 
-const enablePact = process.env.ENABLE_PACT !== 'false';
-const useLocalMock = process.env.TEST_ENV === 'local-mock' || !process.env.TEST_ENV;
+const isCI = !!process.env.CI;
+const testEnv = process.env.TEST_ENV || 'local-mock';
+const baseURL = process.env.API_BASE_URL || 'http://127.0.0.1:3100';
+const isLocalMock = testEnv === 'local-mock';
 
 export default defineConfig({
   testDir: './tests',
-  testIgnore: enablePact ? [] : ['**/tests/pact/**'],
-  retries: process.env.CI ? 1 : 0,
-  reporter: [['list'], ['html', { outputFolder: 'reports/html', open: 'never' }]],
-  use: {
-    baseURL: process.env.API_BASE_URL || 'http://localhost:3100',
+  testIgnore: ['**/perf/**'],
+  fullyParallel: true,
+  forbidOnly: isCI,
+  retries: isCI ? 1 : 0,
+  // 4 workers x 4 CI shards = 16 parallel API test streams
+  workers: isCI ? 4 : undefined,
+  timeout: 30_000,
+  expect: {
+    timeout: 5_000,
   },
-  webServer: useLocalMock
+
+  reporter: isCI
+    ? [['blob'], ['list']]
+    : [['html', { open: 'never' }], ['list']],
+
+  use: {
+    baseURL,
+    extraHTTPHeaders: {
+      'Accept': 'application/json',
+      'Content-Type': 'application/json',
+      ...(process.env.STAGING_API_TOKEN
+        ? { Authorization: `Bearer ${process.env.STAGING_API_TOKEN}` }
+        : {}),
+    },
+    trace: 'retain-on-failure',
+  },
+
+  // Auto-start the local mock server only when TEST_ENV is local-mock
+  webServer: isLocalMock
     ? {
         command: 'node server.mjs',
-        url: 'http://localhost:3100/health',
-        reuseExistingServer: !process.env.CI,
+        url: `${baseURL}/health`,
+        reuseExistingServer: !isCI,
+        timeout: 30_000,
       }
     : undefined,
 });

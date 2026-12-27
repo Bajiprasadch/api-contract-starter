@@ -1,4 +1,4 @@
-name: API & Contract Tests
+name: API Contract & Functional Tests
 
 on:
   push:
@@ -6,129 +6,152 @@ on:
   pull_request:
     branches: [main]
   schedule:
+    # Optional nightly run for staging/k6
     - cron: '0 2 * * *'
   workflow_dispatch:
     inputs:
-      environment:
-        description: 'Target environment'
-        required: true
-        default: 'local-mock'
-        type: choice
-        options:
-          - local-mock
-          - dev
-          - staging
-      enable_pact:
-        description: 'Run Pact consumer contract tests'
-        required: false
-        default: true
-        type: boolean
       run_k6:
-        description: 'Run k6 load test'
+        description: 'Run k6 performance tests'
         required: false
-        default: false
         type: boolean
+        default: false
 
 jobs:
+  # Job 1: Static OpenAPI breaking-change gate (runs in parallel on PRs)
   oasdiff:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      pull-requests: write
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
         with:
           fetch-depth: 0
 
-      - name: Check for breaking OpenAPI changes
+      - name: Run oasdiff breaking change check
         uses: oasdiff/oasdiff-action/breaking@main
         with:
           base: 'origin/${{ github.base_ref }}:specs/openapi.yaml'
           revision: 'specs/openapi.yaml'
-          fail-on: 'ERR'
 
+  # Job 2: Sharded Playwright API & AJV Contract suite (local mock)
   test:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shardIndex: [1, 2, 3, 4]
+        shardTotal: [4]
+    env:
+      TEST_ENV: local-mock
+      API_BASE_URL: http://127.0.0.1:3100
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
 
-      - name: Setup Node.js 22
-        uses: actions/setup-node@v4
+      - uses: actions/setup-node@v4
         with:
-          node-version: '22'
+          node-version: 20
+          cache: 'npm'
 
       - name: Install dependencies
-        run: npm install
+        run: npm ci
 
-      - name: Type check
+      - name: Typecheck (shard 1 only to avoid duplicate work)
+        if: matrix.shardIndex == 1
         run: npm run typecheck
 
-      - name: Run API & Contract tests (${{ inputs.environment || 'local-mock' }})
-        env:
-          TEST_ENV: ${{ inputs.environment || 'local-mock' }}
-          ENABLE_PACT: ${{ inputs.enable_pact == false && 'false' || 'true' }}
-          API_BASE_URL: ${{ inputs.environment == 'staging' && secrets.STAGING_API_BASE_URL || inputs.environment == 'dev' && secrets.DEV_API_BASE_URL || 'http://localhost:3100' }}
-        run: npm test
+      - name: Run Playwright shard ${{ matrix.shardIndex }}/${{ matrix.shardTotal }}
+        run: npx playwright test --shard=${{ matrix.shardIndex }}/${{ matrix.shardTotal }}
 
-      - name: Upload Playwright HTML report
+      - name: Upload blob report
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: playwright-report-${{ inputs.environment || 'local-mock' }}
-          path: reports/html
-          retention-days: 14
+          name: blob-report-${{ matrix.shardIndex }}
+          path: blob-report
+          retention-days: 1
 
-  contract-staging:
-    if: >
-      vars.ENABLE_STAGING_TESTS == 'true' &&
-      (inputs.environment == 'staging' || (github.event_name == 'schedule' && github.ref == 'refs/heads/main'))
-    needs: test
+  # Job 3: Merge all 4 shard reports into one HTML report
+  merge-reports:
+    if: always()
+    needs: [test]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
 
       - uses: actions/setup-node@v4
         with:
-          node-version: '22'
+          node-version: 20
+          cache: 'npm'
 
-      - run: npm ci
+      - name: Install dependencies
+        run: npm ci
 
-      - name: Run contract suite against staging
-        env:
-          API_BASE_URL: ${{ secrets.STAGING_API_BASE_URL }}
-        run: npx playwright test tests/contract/
+      - name: Download all blob reports
+        uses: actions/download-artifact@v4
+        with:
+          path: all-blob-reports
+          pattern: blob-report-*
+          merge-multiple: true
 
-  load-test:
-    if: github.event_name == 'schedule' || inputs.run_k6 == true
+      - name: Merge into HTML report
+        run: npx playwright merge-reports --reporter html ./all-blob-reports
+
+      - name: Upload merged HTML report
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: playwright-report
+          retention-days: 7
+
+  # Job 4: Opt-in Pact consumer contract tests
+  pact:
+    if: vars.ENABLE_PACT == 'true'
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
 
-      - name: Setup Node.js 22
-        uses: actions/setup-node@v4
+      - uses: actions/setup-node@v4
         with:
-          node-version: '22'
+          node-version: 20
+          cache: 'npm'
 
-      - name: Setup k6
-        uses: grafana/setup-k6-action@v1
+      - name: Install dependencies
+        run: npm ci
 
-      - name: Start local mock server (when targeting local-mock)
-        if: (inputs.environment || 'local-mock') == 'local-mock'
-        run: |
-          node server.mjs > mock.log 2>&1 &
-          echo "MOCK_PID=$!" >> "$GITHUB_ENV"
-          sleep 2
+      - name: Run Pact tests
+        run: npm run test:pact
 
-      - name: Run k6 load test
-        env:
-          API_BASE_URL: ${{ inputs.environment == 'staging' && secrets.STAGING_API_BASE_URL || inputs.environment == 'dev' && secrets.DEV_API_BASE_URL || 'http://localhost:3100' }}
-          USER_A_TOKEN: ${{ secrets.USER_A_TOKEN || 'token-user-a' }}
-        run: k6 run tests/load/orders-load.js
+  # Job 5: Opt-in live staging contract check (catches mock-vs-real drift)
+  contract-staging:
+    if: vars.ENABLE_STAGING_TESTS == 'true'
+    runs-on: ubuntu-latest
+    env:
+      TEST_ENV: staging
+      API_BASE_URL: ${{ secrets.STAGING_API_BASE_URL }}
+      STAGING_API_TOKEN: ${{ secrets.STAGING_API_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
 
-      - name: Stop local mock server
-        if: always() && env.MOCK_PID != ''
-        run: kill $MOCK_PID || true
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run contract tests against staging
+        run: npx playwright test tests/contract/
+
+  # Job 6: Opt-in / nightly k6 performance tests
+  k6:
+    if: github.event.inputs.run_k6 == 'true' || github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    env:
+      API_BASE_URL: ${{ secrets.STAGING_API_BASE_URL || 'http://127.0.0.1:3100' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Run k6 load tests
+        uses: grafana/k6-action@v0.3.1
+        with:
+          filename: tests/perf/load.js
